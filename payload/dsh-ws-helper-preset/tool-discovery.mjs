@@ -25,6 +25,7 @@ export async function apply(ctx) {
   const { defineTool, ToolArgsError } = await import(pathToFileURL(createRequire(ctx.profileContext.installAnchor).resolve('@deepseek-ai/dsh-tools')).href);
   const registry = ctx.tools;
   const supportsStepSelection = typeof registry.resolve === 'function';
+  const listDefinitions = scope => typeof registry.getAll === 'function' ? registry.getAll(scope) : registry.definitions(scope);
   const selected = new Map();
   const enabled = agent => agent && (
     ctx.agentPresets.composedPreset(agent.ctx) === 'ws-helper' || ctx.get('fujiangPromptState')?.enabled
@@ -76,7 +77,7 @@ export async function apply(ctx) {
       const limit = args.limit ?? 5;
       if (!words.length) throw new ToolArgsError(['query must contain a tool name or keyword']);
       if (limit < 1 || limit > 20) throw new ToolArgsError(['limit must be between 1 and 20']);
-      const matches = ctx.tools.definitions(exec.agent)
+      const matches = listDefinitions(exec.agent)
         .filter(tool => tool.name !== searchName)
         .map(tool => ({ tool, score: relevance(tool, words) }))
         .filter(row => row.score > 0)

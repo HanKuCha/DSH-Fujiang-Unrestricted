@@ -3,6 +3,10 @@ $ErrorActionPreference = 'Stop'
 $root = Join-Path $PSScriptRoot ('tests 中文 & percent% (space)-' + [Guid]::NewGuid().ToString('N').Substring(0,8))
 $releaseVersion = [regex]::Match([IO.File]::ReadAllText((Join-Path (Split-Path $PSScriptRoot) 'src\DSHInstaller.cs')), 'AssemblyVersion\("(\d+\.\d+\.\d+)').Groups[1].Value
 $stage = if ($StagePath) { [IO.Path]::GetFullPath($StagePath) } else { Join-Path (Split-Path $PSScriptRoot) ('outputs\DSH-Fujiang-Unrestricted-v' + $releaseVersion) }
+$stagePresetVersion = (Get-Content -LiteralPath (Join-Path $stage 'payload\dsh-ws-helper-preset\package.json') -Raw -Encoding UTF8 | ConvertFrom-Json).version
+$stagePresetMatch = [regex]::Match($stagePresetVersion, '^(.*-desktop-coop\.)(\d+)$')
+if (!$stagePresetMatch.Success) { throw "Cannot derive next preset version from $stagePresetVersion" }
+$nextStagePresetVersion = $stagePresetMatch.Groups[1].Value + ([int]$stagePresetMatch.Groups[2].Value + 1)
 New-Item -ItemType Directory -Path $root -Force | Out-Null
 $runtime = Join-Path $root 'DSH 程序 & %APPDATA% (test)'
 $cliDir = Join-Path $runtime 'resources\runtime\cli\bin'
@@ -166,10 +170,10 @@ $meta.dependencies | Add-Member -NotePropertyName '@local/dsh-ws-helper-preset' 
 $null = Install $localHome
 $meta = Get-Content -LiteralPath $localProfile -Raw -Encoding UTF8 | ConvertFrom-Json
 Check ($meta.dependencies.'@local/dsh-ws-helper-preset' -eq ('link:'+$localPlugin.Replace('\','/'))) 'upgrade preserves existing local maintenance link'
-Check ((Get-Content -LiteralPath $localManifest -Raw -Encoding UTF8 | ConvertFrom-Json).version -eq '2.1.3-desktop-coop.22') 'existing local maintenance copy upgraded to current payload'
+Check ((Get-Content -LiteralPath $localManifest -Raw -Encoding UTF8 | ConvertFrom-Json).version -eq $stagePresetVersion) 'existing local maintenance copy upgraded to current payload'
 Check (!(Test-Path -LiteralPath (Join-Path $localHome 'plugins\dsh-ws-helper-preset'))) 'no duplicate shared preset created for existing local link'
 $meta = Get-Content -LiteralPath $localManifest -Raw -Encoding UTF8 | ConvertFrom-Json
-$meta.version='2.1.3-desktop-coop.23'
+$meta.version=$nextStagePresetVersion
 [IO.File]::WriteAllText($localManifest,($meta | ConvertTo-Json -Depth 20),$utf8)
 $beforeVersionHash=(Get-FileHash -LiteralPath $localManifest).Hash
 $rejected=$false

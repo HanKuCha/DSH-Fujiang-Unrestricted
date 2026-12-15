@@ -20,13 +20,13 @@ preset and skills → register the dependency and bundle entry.**
 It does **not** touch the DSH program directory, does **not** disable the sandbox,
 does **not** disable approvals, and does **not** modify any `@deepseek-ai` package file.
 
-## Version 1.1.0
+## Version 1.4.8
 
-Adds clarification, progress updates, latest-goal handling, DSH tool and subagent guidance, background terminal tools, and three debugging/verification skills. Preserves the original persona and response rules. Upgrades preserve user-added skills. Runtime checks target Desktop 0.2.1-rc.5; this release does not claim to fix kernel message scheduling or add message editing.
+The work assistant now runs quietly by default: ordinary searches, file reads/writes, verification steps, and recoverable small errors stay in the tool trace. It speaks up for decision-changing findings, real blockers, or user choices, while still answering direct interjections first. Final answers are organized by information value without fixed word or paragraph quotas. Tool discovery is compatible with DSH 0.3.0, with verification against Desktop `0.3.0-rc.2`.
 
 ## DSHA for Android
 
-The same release includes `DSH-Fujiang-DSHA-v1.3.0.zip`. Import that ZIP in DSHA Plugins, or paste its exact asset URL. No Windows installer files are included. Both adapters share the preset and skills. Desktop-only reply and todo host hooks are excluded from the mobile composition; see [mobile instructions](mobile/README.md) for verification limits.
+The same release includes `DSH-Fujiang-DSHA-v1.4.8.zip`. Import that ZIP in DSHA Plugins, or paste its exact asset URL. No Windows installer files are included. Both adapters share the preset and skills. Desktop-only reply and todo host hooks are excluded from the mobile composition; see [mobile instructions](mobile/README.md) for verification limits.
 
 ## Requirements
 

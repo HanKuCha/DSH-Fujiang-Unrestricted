@@ -59,3 +59,7 @@
 ## 1.4.7 后续调整
 
 在 `tool-discovery.mjs` 的 `assembleWithGuidance` 层同步执行外部 MCP 工具按需裁剪，修复 DSH 0.2.2 下 `systemPrompt.assemble()` 直接收集全量工具 Schema 导致 250+ 个 REA 工具在首轮全量下发（约 95 KB / ~22k tokens）的问题；为工作助手预设补齐 DSH 0.2.2 的 `time-context`、`tool-schedule`、`command-goal`、`tool-office` 与 `tool-plugin-manager`（均带 0.2.1 缺失兼容守卫）；更新安装器界面文案并在 CLI 依赖同步时注入 `PNPM_CONFIG_MINIMUM_RELEASE_AGE=0`，避免本机其他插件热更处于 24 小时等待期时阻塞安装。
+
+## 1.4.8 后续调整
+
+工作助手默认改为安静执行：移除普通搜索结果、文件读写和长工具输出触发的自动进度补写，保留真人插话优先回应与关键阻塞汇报。模型开场白压缩为当前目标的简短说明，减少计划复述和假设性追问。默认提示词改为按信息价值决定详略，不设置字数、句数或段落数量配额。工具发现模块兼容 DSH 0.3.0 的 `tools.getAll(scope)` 接口，并保留旧版 `tools.definitions(scope)` 回退；已验证 DSH Desktop `0.3.0-rc.2`。

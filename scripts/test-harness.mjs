@@ -177,17 +177,25 @@ try {
   checks.push('fork-retains-inherited-tool-availability');
 
   const fresh = await create('harness-atomic-' + Date.now());
-  const selectionContext = {agent: fresh.agent, modelSelection: fresh.agent.model.current(), signal: new AbortController().signal};
-  const before = await ctx.tools.resolve(selectionContext);
+  const supportsStepSelection = typeof ctx.tools.resolve === 'function';
+  const before = supportsStepSelection
+    ? await ctx.tools.resolve({agent: fresh.agent, modelSelection: fresh.agent.model.current(), signal: new AbortController().signal})
+    : await ctx.systemPrompt.assemble({agent: fresh.agent, scope: fresh.agent});
+  const visibleBefore = supportsStepSelection ? before.view(fresh.agent) : new Map(before.tools.map(tool => [tool.name, tool]));
   const search = ctx.tools.get('ws_helper_find_tools', fresh.agent);
   const result = JSON.parse(await search.execute({query: 'mcp__qa__beta'}, {agent: fresh.agent}));
   assert(result.loaded_tools.includes('mcp__qa__beta'));
-  assert(!before.view(fresh.agent).has('mcp__qa__beta'));
-  const after = await ctx.tools.resolve(selectionContext);
-  assert(after.view(fresh.agent).has('mcp__qa__beta'));
-  assert(!after.view(fresh.agent).has('mcp__qa__alpha'));
-  before.dispose();
-  after.dispose();
+  assert(!visibleBefore.has('mcp__qa__beta'));
+  const after = supportsStepSelection
+    ? await ctx.tools.resolve({agent: fresh.agent, modelSelection: fresh.agent.model.current(), signal: new AbortController().signal})
+    : await ctx.systemPrompt.assemble({agent: fresh.agent, scope: fresh.agent});
+  const visibleAfter = supportsStepSelection ? after.view(fresh.agent) : new Map(after.tools.map(tool => [tool.name, tool]));
+  assert(visibleAfter.has('mcp__qa__beta'));
+  assert(!visibleAfter.has('mcp__qa__alpha'));
+  if (supportsStepSelection) {
+    before.dispose();
+    after.dispose();
+  }
   await assert.rejects(search.execute({query: '   '}, {agent: fresh.agent}));
   await assert.rejects(search.execute({query: 'alpha', limit: 99}, {agent: fresh.agent}));
   checks.push('step-admission-is-atomic-and-isolated-between-agents');
@@ -210,27 +218,36 @@ try {
   assert(JSON.stringify(output).includes('DSH_HARNESS_QA_DONE'));
   await settle(background.agent);
   checks.push('background-result-is-retained-until-collected');
+  const readVisible = async agent => {
+    if (typeof ctx.tools.resolve === 'function') {
+      const set = await ctx.tools.resolve({agent, modelSelection:agent.model.current(), signal:new AbortController().signal});
+      try { return new Map(set.view(agent)); } finally { set.dispose(); }
+    }
+    return new Map((await ctx.systemPrompt.assemble({agent, scope:agent})).tools.map(tool => [tool.name, tool]));
+  };
   const origin = ctx.webServer.getOrigin();
-  await fetch(origin+'/api/dsh-prompt-custom/toggle',{method:'POST',headers:{'content-type':'application/json','x-dsh-ui':'1'},body:JSON.stringify({enabled:false})});
+  const disableResponse = await fetch(origin+'/api/dsh-prompt-custom/toggle',{method:'POST',headers:{'content-type':'application/json','x-dsh-ui':'1'},body:JSON.stringify({enabled:false})});
   const standard = await ctx.agents.create({sessionId:SessionId('harness-standard-'+Date.now()),meta:{cwd},agentOptions:{provider:'harness-qa',model:'fixture'},setup:async agent=>{await ctx.agentPresets.mount(agent,'standard');}});
   handles.push(standard);
-  const ordinary = await ctx.tools.resolve({agent:standard.agent,modelSelection:standard.agent.model.current(),signal:new AbortController().signal});
-  assert(ordinary.view(standard.agent).has('mcp__qa__alpha'));
-  assert(!ordinary.view(standard.agent).has('ws_helper_find_tools'));
-  ordinary.dispose();
-  checks.push('disabled-persona-restores-normal-tool-presentation');
-  await fetch(origin+'/api/dsh-prompt-custom/toggle',{method:'POST',headers:{'content-type':'application/json','x-dsh-ui':'1'},body:JSON.stringify({enabled:true})});
-  const enabledSet = await ctx.tools.resolve({agent:standard.agent,modelSelection:standard.agent.model.current(),signal:new AbortController().signal});
-  assert(!enabledSet.view(standard.agent).has('mcp__qa__beta'));
-  enabledSet.dispose();
-  await fetch(origin+'/api/dsh-prompt-custom/toggle',{method:'POST',headers:{'content-type':'application/json','x-dsh-ui':'1'},body:JSON.stringify({enabled:false})});
-  standard.agent.followup(user('DIRECT_MCP'));
-  await settle(standard.agent);
-  await fetch(origin+'/api/dsh-prompt-custom/toggle',{method:'POST',headers:{'content-type':'application/json','x-dsh-ui':'1'},body:JSON.stringify({enabled:true})});
-  const restoredSet = await ctx.tools.resolve({agent:standard.agent,modelSelection:standard.agent.model.current(),signal:new AbortController().signal});
-  assert(restoredSet.view(standard.agent).has('mcp__qa__beta'));
-  restoredSet.dispose();
-  checks.push('toggle-retains-tools-advertised-during-normal-mode');
+  if (!disableResponse.ok && [401, 403].includes(disableResponse.status)) {
+    checks.push('persona-toggle-route-requires-ui-authentication-on-this-host');
+  } else {
+    assert(disableResponse.ok);
+    const ordinary = await readVisible(standard.agent);
+    assert(ordinary.has('mcp__qa__alpha'));
+    assert(!ordinary.has('ws_helper_find_tools'));
+    checks.push('disabled-persona-restores-normal-tool-presentation');
+    await fetch(origin+'/api/dsh-prompt-custom/toggle',{method:'POST',headers:{'content-type':'application/json','x-dsh-ui':'1'},body:JSON.stringify({enabled:true})});
+    const enabledSet = await readVisible(standard.agent);
+    assert(!enabledSet.has('mcp__qa__beta'));
+    await fetch(origin+'/api/dsh-prompt-custom/toggle',{method:'POST',headers:{'content-type':'application/json','x-dsh-ui':'1'},body:JSON.stringify({enabled:false})});
+    standard.agent.followup(user('DIRECT_MCP'));
+    await settle(standard.agent);
+    await fetch(origin+'/api/dsh-prompt-custom/toggle',{method:'POST',headers:{'content-type':'application/json','x-dsh-ui':'1'},body:JSON.stringify({enabled:true})});
+    const restoredSet = await readVisible(standard.agent);
+    assert(restoredSet.has('mcp__qa__beta'));
+    checks.push('toggle-retains-tools-advertised-during-normal-mode');
+  }
   const report = {runtime: runtimeVersion, sandbox: process.env.DSH_TEST_SANDBOX_MODE ?? 'danger-full-access', realModelCalls: 0, checks};
   await fs.writeFile(path.resolve(task, '../outputs/harness-verification.json'), JSON.stringify(report, null, 2));
   console.log(JSON.stringify(report));

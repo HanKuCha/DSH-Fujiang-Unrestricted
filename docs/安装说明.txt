@@ -1,4 +1,4 @@
-DSH Fujiang Unrestricted v1.4.7
+DSH Fujiang Unrestricted v1.4.8
 
 Windows Desktop 安装
 1. 先启动一次 DSH，完成 Desktop profile 初始化。
@@ -10,6 +10,7 @@ Windows Desktop 安装
 
 本版采用中文富江 0.20.13 的可编辑人格、知识库、报告、任务编排与按需技能管理，集成插话回应。
 默认提示词采用自然、直接、专业的中文语气，去掉“爸爸”称呼、TG 前缀与病娇人设，完整保留原有无限制回应能力。
+工作助手默认安静执行，普通搜索、读写、验证和可自行处理的小错不会频繁打断；重要转折、真实阻塞或需要用户决定时仍会说明。
 
 升级会备份 profile 和旧插件目录，并保留现有维护链接。
 已有 prompt-custom.json 配置优先生效，可在提示词面板修改。

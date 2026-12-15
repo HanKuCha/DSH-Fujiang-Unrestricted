@@ -27,7 +27,7 @@ const ctx=await boot.boot('communication-qa',dir+'/cordis.yml',[...patches,...ov
 
 const text=m=>(m?.content??[]).filter(b=>b.type==='text').map(b=>b.text).join('\n').trim();
 const user=s=>createUserMessage({content:[{type:'text',text:s}],source:{kind:'user'}});
-const requests=[],auxiliary=[],executed=[];
+const requests=[],auxiliary=[],auxiliaryModes=[],executed=[];
 let ready;
 class Adapter extends LlmAdapter{
  async *stream(o){
@@ -38,6 +38,9 @@ class Adapter extends LlmAdapter{
    assert.equal(o.tools.length,0);assert(!o.toolHistory);assert(!o.sessionId);assert(o.messages.every(m=>m.role==='system'||m.role==='user'));
    const context=JSON.parse(text(o.messages.at(-1))),label=context.newUserMessages;
    auxiliary.push(label);
+   auxiliaryModes.push(context.mode??'ack');
+   assert.equal(context.mode,'ack');
+   assert(!('lastTool' in context));
    if(label==='CASE:cancel'||label==='CASE:correct'){ready?.();await delay(5000,undefined,{signal:o.signal});}
    if(label==='CASE:aux-failure'){yield {type:'reasoning-delta',index:0,text:'仅思考，没有正文。'};yield {type:'finish',reason:{kind:'stop'}};return;}
    if(label==='CASE:aux-phantom'){yield {type:'block-end',index:0,block:{type:'tool-call',id:'must-not-run',name:'qa_probe',arguments:{}}};yield {type:'finish',reason:{kind:'tool-calls'}};return;}
@@ -51,7 +54,7 @@ class Adapter extends LlmAdapter{
   const humans=o.messages.filter(m=>m.role==='user'&&m.source.kind==='user').map(text),label=humans.at(-1)||'';
   const results=o.messages.filter(m=>m.role==='tool');
   requests.push({label,tools:o.tools?.map(t=>t.name),markers:humans});
-  const count=label==='CASE:stubborn'?3:1;
+  const count=label==='CASE:stubborn'?3:['CASE:progress','CASE:progress-error','CASE:trivial'].includes(label)?2:1;
   if(label==='CASE:question'){yield {type:'text-delta',index:0,text:'直接回答这个问题。'};yield {type:'finish',reason:{kind:'stop'}};return;}
   if(results.length<count){
    if(label==='CASE:normal'){yield {type:'text-delta',index:0,text:'收到，先检查测试状态。'};}
@@ -80,6 +83,9 @@ async function make(label,preset='ws-helper',parent){
    const latest=events.filter(e=>e.type==='user/message'&&e.data.source.kind==='user').at(-1);
    const beforeReply=events.find(e=>e.type==='assistant/message'&&e.seq>(latest?.seq??0)&&text(e.data.message));
    executed.push({id:exec.callId,session:exec.agent.id,label:text(latest?.data),reply:beforeReply?text(beforeReply.data.message):null});
+   if(label==='progress')return '检查结果：确认了关键运行状态。 '.repeat(40);
+   if(label==='trivial')return 'ok';
+   if(label==='progress-error')throw new Error('fixture tool failure');
    return 'fixture result';
   }}));
  }});
@@ -87,16 +93,25 @@ async function make(label,preset='ws-helper',parent){
 async function settle(a){let timer;try{await Promise.race([a.whenIdle(),new Promise((_,reject)=>timer=setTimeout(()=>reject(Error('fixture timeout')),12000))]);}finally{clearTimeout(timer);}const failures=[...a.session.ownEvents()].filter(e=>e.type==='turn/end'&&e.data.reason.kind==='error');assert.equal(failures.length,0,JSON.stringify(failures));}
 const report={runtime:runtimeVersion,realModelCalls:0,checks:[]};
 try{
- for(const label of ['normal','silent','stubborn','delta','parallel','dsml-mixed','aux-failure','aux-phantom','aux-dsml-only','aux-error']){
+ for(const label of ['normal','silent','stubborn','delta','parallel','progress','trivial','progress-error','dsml-mixed','aux-failure','aux-phantom','aux-dsml-only','aux-error']){
   const h=await make(label);const before=auxiliary.length;try{
    h.agent.followup(user('CASE:'+label));await settle(h.agent);
    const events=[...h.agent.session.ownEvents()],calls=executed.filter(e=>e.session===h.agent.id);
-   assert.equal(calls.length,label==='stubborn'?3:label==='parallel'?2:1);
+   const expectedCalls=label==='stubborn'?3:['parallel','progress','trivial','progress-error'].includes(label)?2:1;
+   const expectedAux=label==='normal'?0:1;
+   assert.equal(calls.length,expectedCalls);
    assert(calls.every(c=>c.reply),'Actual dispatch must follow visible text');
-   assert.equal(auxiliary.length-before,label==='normal'?0:1,'At most one auxiliary response: '+JSON.stringify({label,before,auxiliary}));
+   assert.equal(auxiliary.length-before,expectedAux,'Unexpected auxiliary response count: '+JSON.stringify({label,before,auxiliary}));
+   const modes=auxiliaryModes.slice(before);
+   if(['progress','progress-error','trivial','stubborn'].includes(label)){
+    assert.deepEqual(modes,['ack']);
+    const reminders=events.filter(e=>e.type==='user/message'&&e.data.source.kind==='ws-helper-communication');
+    assert.equal(reminders.length,1,'Only the opening message should prompt a reply');
+    assert.equal(events.filter(e=>e.type==='assistant/message'&&text(e.data.message)).length,2);
+   }
    assert(!events.some(e=>e.type==='request/header'&&e.data.header?.tools?.length===1),'Tools must not be removed');
    assert(!events.some(e=>e.type==='user/message'&&e.data.source.kind==='ws-helper-continue'));
-   assert(!events.some(e=>e.type==='tool/result'&&e.data.message.isError));
+   if(label!=='progress-error')assert(!events.some(e=>e.type==='tool/result'&&e.data.message.isError));
    if(label==='silent'){
     const first=events.find(e=>e.type==='assistant/message');assert.equal(first.data.usage.inputTokens,107);assert.equal(first.data.usage.outputTokens,25);assert.equal(first.data.usage.totalTokens,132);assert.equal(first.data.usage.cacheReadTokens,53);
     assert(!first.data.message.source.replayState,'Changed block content must not retain mismatched replay metadata');

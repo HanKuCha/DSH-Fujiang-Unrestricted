@@ -55,6 +55,7 @@ async function api(route, body) {
   return data;
 }
 const defaults = JSON.parse(await fs.readFile(path.resolve(task,'../payload/dsh-ws-helper-preset/upstream/default-prompt.json'),'utf8'));
+const previousDefaultHashes = JSON.parse(await fs.readFile(path.resolve(task,'../payload/dsh-ws-helper-preset/upstream/previous-default-sha256.json'),'utf8'));
 const text = message => (message?.content ?? []).filter(block=>block.type==='text').map(block=>block.text).join('\n');
 let auxiliaryCalls = 0;
 let dispatched = 0;
@@ -169,10 +170,11 @@ try {
   assert.notEqual(shutdownResponse.status, 200);
   checks.push('bundled-default-style-and-address-adjustments');
   assert(defaults.text.includes('不同事项用空行分成自然段'));
-  assert(defaults.text.includes('不卡死固定字数上限'));
-  assert(defaults.text.includes('完整代码或报告时不受四到六句话限制，完整交付'));
+  assert(defaults.text.includes('不设置字数、句数或段落数量目标'));
+  assert(defaults.text.includes('按请求完整交付'));
+  assert(previousDefaultHashes.includes('855d1a108b3c060c6cc1cbdca69c1c508fe4f998af3da7104993fdb83ee81b8c'));
   assert(!defaults.text.includes('The structure is principle -> steps -> implementation -> verification'));
-  checks.push('concise-final-default-with-complete-artifact-exception');
+  checks.push('flexible-reply-default-and-previous-prompt-migration');
 
   await delay(100);
   const knowledge=await api('knowledge');

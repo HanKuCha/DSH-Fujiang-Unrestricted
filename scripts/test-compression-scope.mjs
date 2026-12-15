@@ -16,7 +16,8 @@ assert.equal(
   '收到，准备检查。'
 );
 
-const anchor = path.join(process.env.LOCALAPPDATA, 'Programs/DeepSeek Harness/resources/app.asar/dsh/node_modules/@deepseek-ai/dsh/package.json');
+const runtime = process.env.DSH_TEST_RUNTIME || path.join(process.env.LOCALAPPDATA, 'Programs/DeepSeek Harness/resources/app.asar/dsh');
+const anchor = path.join(runtime, 'node_modules/@deepseek-ai/dsh/package.json');
 const handlers = new Map();
 const sections = [];
 const original = '我已有 newapi 和 workbuddy，只想判断有没有必要换工具，能否在服务器用。';
@@ -49,7 +50,7 @@ assert(text.includes('避免把能力评估扩成部署'));
 assert(text.includes('不要重复抓取同一来源'));
 assert(text.includes('仅用于 compress 工具'));
 assert(!text.includes('刚才若有影响目标的发现'), 'Archival compress alone must not trigger mid-investigation discovery prompt');
-assert(sections[0].text({ agent }).includes('删去重复'));
+assert(sections[0].text({ agent }).includes('同一事实或结论只说一次'));
 assert(sections[0].text({ agent }).includes('Open objectives'));
 assert(sections[0].text({ agent }).includes('调查完成状态'));
 assert(!/\d+至\d+字|\d+[–-]\d+字/.test(sections[0].text({ agent })));
@@ -57,13 +58,15 @@ assert.equal(sections[0].text({}), '');
 assert(!/\d+至\d+字|\d+[–-]\d+字/.test(text));
 assert.equal((await preStep([])).messages.length, 0);
 
-// Subsequent tool result in an already-compressed session retains original request scope guard
-event('tool/call', { name: 'web_fetch', callId: 'fetch-after-compress' });
-event('tool/result', { message: { toolCallId: 'fetch-after-compress' } });
-const followChecked = await preStep([]);
-const followText = followChecked.messages[0].content[0].text;
-assert(followText.includes(original));
-assert(followText.includes('刚才若有影响目标的发现'));
+// A whole research phase should never ask for another opening or synthetic progress.
+for (const name of ['web_search', 'web_fetch', 'read', 'edit', 'write', 'terminal_open', 'terminal_send', 'job_output', 'subagent', 'todo_write']) {
+  event('tool/call', { name, callId: name });
+  event('tool/result', { message: { toolCallId: name, content: [{ type: 'text', text: 'ordinary result '.repeat(200) }] } });
+  assert.equal((await preStep([])).messages.length, 0, name);
+}
+event('todo/write', { todos: [{ content: '检查资料', status: 'completed' }] });
+event('job/settled', { status: 'completed' });
+assert.equal((await preStep([])).messages.length, 0);
 
 // Latest user correction supersedes original request
 event('tool/call', { name: 'compress', callId: 'compression-2' });
@@ -88,10 +91,21 @@ const resumedAgent = {
     ],
   },
 };
-await preStep([], resumedAgent);
-event('tool/result', { message: { toolCallId: 'later-tool' } }, resumedAgent.id);
+// A resumed summary needs the original scope once, before work resumes.
 const resumedChecked = await preStep([], resumedAgent);
 assert(resumedChecked.messages[0].content[0].text.includes(original));
+assert.equal((await preStep([], resumedAgent)).messages.length, 0);
+
+const resumedCall = {
+  ...agent, id: 'resumed-call',
+  session: { header: {}, deriveMessages: () => [
+    message(original),
+    { role: 'assistant', content: [{ type: 'tool-call', name: 'compress', id: 'saved-call' }] },
+    { role: 'tool', toolCallId: 'saved-call' },
+  ] },
+};
+assert((await preStep([], resumedCall)).messages[0].content[0].text.includes(original));
+assert.equal((await preStep([], resumedCall)).messages.length, 0);
 
 // Verify tool-discovery enriches both compress.description and compress.parameters.properties.content.description
 const prompts = {

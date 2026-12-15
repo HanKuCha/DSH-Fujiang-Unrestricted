@@ -1,6 +1,8 @@
 # DSH Fujiang Unrestricted
 
-富江 0.20.13 原版功能与可编辑人格，集成收到插话后先回应、再继续任务的协作模块。当前版本为 **1.4.7**，适用于 DeepSeek Harness Desktop 和 DSHA。
+富江 0.20.13 原版功能与可编辑人格，集成收到插话后先回应、再继续任务的协作模块。当前版本为 **1.4.8**，适用于 DeepSeek Harness Desktop 和 DSHA。
+
+1.4.8 让工作助手默认安静执行：普通搜索、文件读写、连续验证和可自行处理的小错留在工具记录里，只有发现影响结论、方案变化、真实阻塞或需要用户决定时才主动说明。保留插话优先回应和收尾结果，不设置字数、句数或段落数量配额。修复 DSH 0.3.0 的工具发现接口兼容，已验证 DSH Desktop `0.3.0-rc.2`，插件版本为 `2.1.3-desktop-coop.24`。
 
 1.4.7 修复 DSH 0.2.2 下 `systemPrompt.assemble()` 旁路 `tool-discovery` 导致 250+ 个外部 MCP（如 REA）工具 Schema 在首轮全量下发的问题（首轮仅保留 `open_binary`/`binary_session`/`inspect_artifact` 三个入口，其余按需通过 `ws_helper_find_tools` 加载，立省约 95 KB / ~22k tokens），补齐工作助手对 DSH 0.2.2 标准能力（时间上下文、定时计划、Office 文档工具、`/goal` 指令及插件管理工具）的兼容挂载，并在安装器同步依赖时自动豁免 pnpm 新包等待期限制。
 
@@ -35,7 +37,7 @@
 | 平台 | 下载 | 安装方式 |
 | --- | --- | --- |
 | Windows Desktop | `DSH-Fujiang-Installer.exe` 或桌面 ZIP | 完全退出 DSH 后运行 EXE，选择程序位置与 DSH_HOME |
-| DSHA 安卓 | `DSH-Fujiang-DSHA-v1.4.7.zip` | 在 DSHA 插件管理中导入本地包或使用该具体附件链接 |
+| DSHA 安卓 | `DSH-Fujiang-DSHA-v1.4.8.zip` | 在 DSHA 插件管理中导入本地包或使用该具体附件链接 |
 
 Windows EXE 内嵌完整插件与知识库，使用系统 .NET Framework 4.8。安装过程通过 Desktop 随附 CLI 注册插件。程序位置可填安装文件夹、`DeepSeek Harness.exe` 或随附的 `resources/runtime/cli/bin/dsh.cmd`，支持自定义磁盘与目录。
 
@@ -71,8 +73,8 @@ DSH 标准本地技能发现继续读取用户目录和 profile 技能，原先�
 
 ## 环境与验证
 
-- Windows 10/11，.NET Framework 4.8，DSH Desktop 0.2.2-rc.1 已进行原生验收。
-- 插件声明支持 DSH `>=0.2.1-rc.5 <0.3.0`。不同版本仍需结合宿主兼容性测试。
+- Windows 10/11，.NET Framework 4.8，DSH Desktop `0.3.0-rc.2` 已进行原生检查。
+- 插件声明支持 DSH `>=0.2.1-rc.5 <0.4.0-0`。不同版本仍需结合宿主兼容性测试。
 - 按需安装的外部技能与 REA 引擎具有各自的 Node.js、npm 和系统依赖，面板会显示检测或安装错误。
 - DSHA 包结构、模块入口和原生运行时验证使用隔离环境，Android 真机需要对应设备验收。
 
