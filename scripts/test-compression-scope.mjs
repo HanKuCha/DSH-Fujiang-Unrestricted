@@ -68,6 +68,63 @@ event('todo/write', { todos: [{ content: '检查资料', status: 'completed' }] 
 event('job/settled', { status: 'completed' });
 assert.equal((await preStep([])).messages.length, 0);
 
+// Replay a quiet long lookup, a real blocker, and a phase change without waiting in real time.
+const realNow = Date.now;
+let clock = realNow();
+const result = (name, value, isError = false) => {
+  event('tool/call', { name, callId: name });
+  event('tool/result', { message: { toolCallId: name, isError, content: [{ type: 'text', text: value }] } });
+};
+const runStream = async (reply, withTool = true) => {
+  async function* next() {
+    if (reply) yield { type: 'text-delta', index: 0, text: reply };
+    if (withTool) yield { type: 'block-end', index: 1, block: { type: 'tool-call', name: 'read' } };
+    yield { type: 'finish', reason: { kind: withTool ? 'tool-calls' : 'stop' } };
+  }
+  const chunks = [];
+  for await (const chunk of handlers.get('llm/stream')({sessionId: agent.id, signal}, next)) chunks.push(chunk);
+  assert.equal(chunks.filter(chunk => chunk.block?.type === 'tool-call').length, Number(withTool));
+  return chunks.filter(chunk => chunk.block?.type === 'text').map(chunk => chunk.block.text);
+};
+try {
+  Date.now = () => clock;
+  await preStep([message('查找资料')]);
+  event('assistant/message', { message: { content: [{ type: 'text', text: '我先查资料。' }] } });
+  clock += 600_000;
+  for (const tool of ['web_fetch', 'web_search', 'read', 'grep']) {
+    result(tool, '普通资料'.repeat(1000));
+    assert.equal((await preStep([])).messages.length, 0);
+  }
+  result('pwsh', '检查完成');
+  assert.equal((await preStep([])).messages.length, 1);
+  assert.deepEqual(await runStream(''), [], 'Routine check must never create a visible message');
+  result('pwsh', 'Access denied\n[exit code: 1]');
+  assert.equal((await preStep([])).messages.length, 1, 'Concrete blockers bypass the review interval');
+  const fallback = await runStream('');
+  assert.equal(fallback.length, 1);
+  assert.match(fallback[0], /拒绝访问/);
+  result('pwsh', 'Access denied\n[exit code: 1]');
+  assert.equal((await preStep([])).messages.length, 0);
+  assert.deepEqual(await runStream(''), []);
+  result('read', 'request timed out', true);
+  assert.equal((await preStep([])).messages.length, 1);
+  assert.deepEqual(await runStream('我在核实超时原因。'), [], 'Native progress must win');
+  event('todo/write', {todos: [{content: '调查', status:'in_progress'}]});
+  event('todo/write', {todos: [{content: '调查', status:'completed'}, {content:'验证', status:'in_progress'}]});
+  assert.equal((await preStep([])).messages.length, 1, 'Stage change bypasses the interval');
+  assert.deepEqual(await runStream('已经验证完毕。', false), []);
+  result('pwsh', 'line<response clipped><NOTE>truncated');
+  result('pwsh', 'more<response clipped><NOTE>truncated');
+  clock += 95_000;
+  assert.equal((await preStep([])).messages.length, 1);
+  assert.deepEqual(await runStream('最终结果', false), [], 'Never prepend a status to the final answer');
+  event('turn/end', {});
+  clock += 600_000;
+  assert.equal((await preStep([])).messages.length, 0);
+} finally {
+  Date.now = realNow;
+}
+
 // Latest user correction supersedes original request
 event('tool/call', { name: 'compress', callId: 'compression-2' });
 event('tool/result', { message: { toolCallId: 'compression-2' } });
