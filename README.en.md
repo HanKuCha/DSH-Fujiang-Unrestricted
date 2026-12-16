@@ -20,13 +20,17 @@ preset and skills → register the dependency and bundle entry.**
 It does **not** touch the DSH program directory, does **not** disable the sandbox,
 does **not** disable approvals, and does **not** modify any `@deepseek-ai` package file.
 
+## Version 1.4.9
+
+The work assistant now batches routine lookups and speaks up for important findings, real blockers, and phase changes, while continuing to check for meaningful progress during longer investigations. REA skill activation now works with DSH 0.3.0 by using `tools.getAll()` and retaining the legacy `tools.schemas()` fallback.
+
 ## Version 1.4.8
 
 The work assistant now runs quietly by default: ordinary searches, file reads/writes, verification steps, and recoverable small errors stay in the tool trace. It speaks up for decision-changing findings, real blockers, or user choices, while still answering direct interjections first. Final answers are organized by information value without fixed word or paragraph quotas. Tool discovery is compatible with DSH 0.3.0, with verification against Desktop `0.3.0-rc.2`.
 
 ## DSHA for Android
 
-The same release includes `DSH-Fujiang-DSHA-v1.4.8.zip`. Import that ZIP in DSHA Plugins, or paste its exact asset URL. No Windows installer files are included. Both adapters share the preset and skills. Desktop-only reply and todo host hooks are excluded from the mobile composition; see [mobile instructions](mobile/README.md) for verification limits.
+The same release includes `DSH-Fujiang-DSHA-v1.4.9.zip`. Import that ZIP in DSHA Plugins, or paste its exact asset URL. No Windows installer files are included. Both adapters share the preset and skills. Desktop-only reply and todo host hooks are excluded from the mobile composition; see [mobile instructions](mobile/README.md) for verification limits.
 
 ## Requirements
 
@@ -34,7 +38,7 @@ The same release includes `DSH-Fujiang-DSHA-v1.4.8.zip`. Import that ZIP in DSHA
 | --- | --- |
 | OS | Windows 10 / 11 (x64 or x86) |
 | Runtime | .NET Framework 4.8 (built into Win10 1903+ / Win11) |
-| Host | DeepSeek Harness **Desktop 0.2.x**, started at least once |
+| Host | DeepSeek Harness **Desktop 0.2.x or 0.3.0-rc.2**, started at least once |
 | Privileges | Standard user — **no admin required** |
 
 The installer is an AnyCPU / ILONLY .NET Framework WinForms binary with an embedded compressed payload. It ships no runtime.

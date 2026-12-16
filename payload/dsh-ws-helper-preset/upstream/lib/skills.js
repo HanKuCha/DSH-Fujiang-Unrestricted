@@ -142,12 +142,7 @@ export function createSkillLibrary(ctx, options = {}) {
     if (path.dirname(dir) !== root) throw new Error('拒绝清理非托管技能目录。');
     fs.rmSync(dir, { recursive: true, force: true });
   }
-  const toolCount = () => {
-    try {
-      const definitions = runtimeCtx?.tools?.schemas?.() || [];
-      return definitions.filter(tool => tool.name?.startsWith(`mcp__${SERVER_NAME}__`)).length;
-    } catch { return 0; }
-  };
+  const toolCount = () => countReaTools(runtimeCtx?.tools);
   const snapshot = () => ({ ok: true, skills: [{ ...CATALOG, installed, enabled: active,
     busy, phase, version, message: error || detail, progress: progress && { ...progress }, canCancel,
     tools: active ? toolCount() : 0 }] });
@@ -387,4 +382,11 @@ export function createSkillLibrary(ctx, options = {}) {
   return { snapshot, action, ready, settled: async () => { await ready; if (operation) await operation; },
     // No prompt file access is performed anywhere in this module.
   };
+}
+
+export function countReaTools(tools) {
+  try {
+    const definitions = tools?.getAll?.() ?? tools?.schemas?.() ?? [];
+    return definitions.filter(tool => tool.name?.startsWith(`mcp__${SERVER_NAME}__`)).length;
+  } catch { return 0; }
 }

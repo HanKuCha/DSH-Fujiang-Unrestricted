@@ -1,6 +1,8 @@
 # DSH Fujiang Unrestricted
 
-富江 0.20.13 原版功能与可编辑人格，集成收到插话后先回应、再继续任务的协作模块。当前版本为 **1.4.8**，适用于 DeepSeek Harness Desktop 和 DSHA。
+富江 0.20.13 原版功能与可编辑人格，集成收到插话后先回应、再继续任务的协作模块。当前版本为 **1.4.9**，适用于 DeepSeek Harness Desktop 和 DSHA。
+
+1.4.9 优化工作助手的汇报节奏：普通读查合并进行，重要发现、真实阻塞或阶段转折时及时说明，长时间调查仍会检查是否有值得同步的进展。修复 DSH 0.3.0 下技能管理误报“REA 未注册任何工具”的兼容问题，技能库同时兼容新版 `tools.getAll()` 与旧版 `tools.schemas()`。工作助手版本为 `2.1.3-desktop-coop.26`。
 
 1.4.8 让工作助手默认安静执行：普通搜索、文件读写、连续验证和可自行处理的小错留在工具记录里，只有发现影响结论、方案变化、真实阻塞或需要用户决定时才主动说明。保留插话优先回应和收尾结果，不设置字数、句数或段落数量配额。修复 DSH 0.3.0 的工具发现接口兼容，已验证 DSH Desktop `0.3.0-rc.2`，插件版本为 `2.1.3-desktop-coop.24`。
 
@@ -37,7 +39,7 @@
 | 平台 | 下载 | 安装方式 |
 | --- | --- | --- |
 | Windows Desktop | `DSH-Fujiang-Installer.exe` 或桌面 ZIP | 完全退出 DSH 后运行 EXE，选择程序位置与 DSH_HOME |
-| DSHA 安卓 | `DSH-Fujiang-DSHA-v1.4.8.zip` | 在 DSHA 插件管理中导入本地包或使用该具体附件链接 |
+| DSHA 安卓 | `DSH-Fujiang-DSHA-v1.4.9.zip` | 在 DSHA 插件管理中导入本地包或使用该具体附件链接 |
 
 Windows EXE 内嵌完整插件与知识库，使用系统 .NET Framework 4.8。安装过程通过 Desktop 随附 CLI 注册插件。程序位置可填安装文件夹、`DeepSeek Harness.exe` 或随附的 `resources/runtime/cli/bin/dsh.cmd`，支持自定义磁盘与目录。
 
