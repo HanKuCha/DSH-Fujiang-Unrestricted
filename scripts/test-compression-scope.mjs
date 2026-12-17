@@ -71,8 +71,8 @@ assert.equal((await preStep([])).messages.length, 0);
 // Replay a quiet long lookup, a real blocker, and a phase change without waiting in real time.
 const realNow = Date.now;
 let clock = realNow();
-const result = (name, value, isError = false) => {
-  event('tool/call', { name, callId: name });
+const result = (name, value, isError = false, args = {}) => {
+  event('tool/call', { name, callId: name, arguments: JSON.stringify(args) });
   event('tool/result', { message: { toolCallId: name, isError, content: [{ type: 'text', text: value }] } });
 };
 const runStream = async (reply, withTool = true) => {
@@ -118,6 +118,68 @@ try {
   clock += 95_000;
   assert.equal((await preStep([])).messages.length, 1);
   assert.deepEqual(await runStream('最终结果', false), [], 'Never prepend a status to the final answer');
+  event('turn/end', {});
+
+  const speak = text => event('assistant/message', { message: { content: [{ type: 'text', text }] } });
+  await preStep([message('核对配置')]);
+  speak('我先看配置。');
+  result('pwsh', 'first', false, { command: 'Get-Content options.json' });
+  result('pwsh', 'second', false, { command: 'Get-Content app.json' });
+  clock += 95_000;
+  assert.equal((await preStep([])).messages.length, 1);
+  assert.deepEqual(await runStream(''), [], 'A review alone must not add a progress message');
+  clock += 95_000;
+  result('pwsh', 'third', false, { command: 'Get-Content -LiteralPath "C:/tmp/settings.json"' });
+  const ignored = await preStep([]);
+  assert.equal(ignored.messages.length, 1);
+  const notes = await runStream('');
+  assert.equal(notes.length, 1, 'Ignored prompts must not reset the last visible reply');
+  assert.match(notes[0], /settings\.json/);
+  assert(!notes[0].includes('C:/tmp'));
+  speak(notes[0]);
+  clock += 600_000;
+  result('pwsh', 'third', false, { command: 'Get-Content settings.json' });
+  assert.equal((await preStep([])).messages.length, 0, 'Repeated output is not a new finding');
+  assert.deepEqual(await runStream(''), []);
+
+  result('read', 'read one', false, { file_path: 'C:/work/first.md' });
+  result('read', 'read two', false, { file_path: 'C:/work/second.md' });
+  await preStep([]);
+  const readNote = await runStream('');
+  assert.match(readNote[0], /second\.md/);
+  speak(readNote[0]);
+  clock += 95_000;
+  result('write', 'file written', false, { file_path: 'C:/work/credentials.json' });
+  await preStep([]);
+  const redacted = await runStream('');
+  assert.equal(redacted.length, 1);
+  assert(!redacted[0].includes('credentials'));
+  speak(redacted[0]);
+  clock += 95_000;
+  result('pwsh', '== 1 failed, 4 passed in 0.11s ==\n[exit code: 1]', false, {command: 'python -m pytest'});
+  await preStep([]);
+  const tests = await runStream('');
+  assert.match(tests[0], /1 项失败，4 项通过/);
+  speak(tests[0]);
+  clock += 95_000;
+  const feedback = kind => ({role:'user', source:{kind, senderSessionId:'worker'}, content:[]});
+  await preStep([feedback('agent-message')]);
+  const received = await runStream('');
+  assert.match(received[0], /反馈/);
+  speak(received[0]);
+  clock += 95_000;
+  await preStep([feedback('subagent-settled')]);
+  const settled = await runStream('');
+  assert.match(settled[0], /结束/);
+  speak(settled[0]);
+  clock += 600_000;
+  result('wait_agent', '{"timedOut":true}');
+  assert.equal((await preStep([])).messages.length, 0);
+  result('read', 'Access denied', true);
+  await preStep([]);
+  const correctionOnly = await preStep([message('切换到另一个任务')]);
+  assert(!correctionOnly.messages[0].content[0].text.includes('拒绝访问'));
+  assert.deepEqual(await runStream('接下来查新任务。'), []);
   event('turn/end', {});
   clock += 600_000;
   assert.equal((await preStep([])).messages.length, 0);
@@ -190,4 +252,4 @@ const assembled = await prompts.assemble({ agent });
 assert(assembled.tools[0].description.includes('investigation completion status'));
 assert(assembled.tools[0].parameters.properties.content.description.includes('mNNNNN'));
 
-console.log('SCOPE_GUARD_PASS: original request restored after compression, multi-step & resume preserved, latest correction wins, compress schema enriched, no pause and no word cap');
+console.log('SCOPE_GUARD_PASS: compression, resume, corrections, silent tool streams, result deduplication, progress and final replies');

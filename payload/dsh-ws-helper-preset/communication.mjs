@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { describeCall, newProgress, recordResult, recordTeamMessages, reviewProgress } from './progress.mjs';
 
 export const name = 'ws-helper-communication';
 export const inject = ['llm', 'systemPrompt', 'agentPresets', 'profileContext'];
@@ -9,62 +10,6 @@ const toolChunk = chunk => chunk.type === 'tool-call-delta' || (chunk.type === '
 const responsePreference = `简单问题直接作答。需要动手时，开头简短说明先查什么。收到插话先合并最新要求，回应用户的问题或纠正，再继续工作。
 同一阶段的读查合并进行。定位到原因、排除主要假设、进入修改或验证阶段、遇到耗时或受阻的操作时，主动用简短正文讲清新发现及其影响，再继续任务。调查较久仍没找到答案时，说明查清了什么、还缺什么或准备换哪条思路。普通翻页、单次重试和待办勾选留在工具记录中。没有新情况就继续，快结束时直接交付。用户追问时先回答。
 先给结论或实际结果，保留理解和使用所需的依据、限制和待办。不同事项用空行分成自然段，同一事实或结论只说一次。省去操作流水账、开场复述和结尾小结。列举资源时优先挑最贴合需求的，合并同类项，给可用链接和选择理由。细节留待追问，不设置字数、句数或段落数量目标。明确索要的详细分析、清单、代码或步骤按请求完整交付。`;
-
-// Time only spaces out optional reviews. A blocking result can arrive on any step.
-const REVIEW_INTERVAL = 90_000;
-const shellTools = new Set(['pwsh', 'bash', 'terminal_send']);
-const lookupTools = new Set(['read', 'grep', 'glob', 'web_search', 'web_fetch', 'search_context']);
-const bookkeeping = new Set(['todo_write', 'terminal_open', 'job_output', 'list_agents']);
-
-function newProgress(time) {
-  return { since: time, kinds: new Set(), failures: 0, clipped: 0, blocker: '', stage: false };
-}
-
-function recordResult(state, result) {
-  const name = state.calls.get(result.toolCallId);
-  state.calls.delete(result.toolCallId);
-  const progress = state.progress;
-  if (!name || !progress) return;
-  const text = textOf(result);
-  const shell = shellTools.has(name);
-  const failed = result.isError || (shell && /(?:^|\n)\[exit code: -?[1-9]\d*\]$/i.test(text));
-  if (failed) {
-    progress.failures++;
-    if (/permission denied|access (?:is )?denied|EACCES|拒绝访问|权限不足/i.test(text)) {
-      progress.blocker = '有操作被拒绝访问，当前结果还不足以确认任务完成。';
-    } else if (/timed out|timeout exceeded|ETIMEDOUT|超时/i.test(text)) {
-      progress.blocker = '有操作超时了，这次没有拿到完整结果。';
-    }
-    return;
-  }
-  if (shell && text.includes('<response clipped><NOTE>')) progress.clipped++;
-  if (!text || bookkeeping.has(name) || /^(?:ok|done|no matches found|empty output)[.!]?$/i.test(text)) return;
-  // Repeating a single lookup (including pagination) never creates a phase change.
-  if (lookupTools.has(name)) progress.kinds.add('lookup');
-  else if (shell) progress.kinds.add('command');
-  else if (name === 'edit' || name === 'write') progress.kinds.add('change');
-  else progress.kinds.add(name);
-}
-
-function reviewProgress(state, now) {
-  const progress = state.progress;
-  if (!progress) return '';
-  const { blocker, stage, failures, clipped, kinds, since } = progress;
-  const repeated = failures >= 2 || clipped >= 2;
-  const mixedWork = kinds.size > 1;
-  const reviewDue = now - since >= REVIEW_INTERVAL && (repeated || mixedWork);
-  if (!blocker && !stage && !reviewDue) return '';
-  state.progress = newProgress(now);
-  if (blocker && state.reported.has(blocker) && !stage && !reviewDue) return '';
-
-  // Use only verifiable local status as fallback. Ordinary work stays model-led.
-  const note = blocker || (clipped >= 2 ? '几次命令的输出都被截断了，现有记录不完整。' : '');
-  if (note && !state.reported.has(note)) {
-    state.reported.add(note);
-    state.note = note;
-  }
-  return '请结合近期证据判断是否值得打断用户。遇到实质阻塞、方向改变、排除了关键假设或阶段成果影响后续时，简短说明具体影响和下一步。普通翻页、例行重试、仅有时间流逝或已经说过的情况，直接继续调用工具。可以收尾时直接给最终答复。';
-}
 
 export function stripRawToolMarkup(raw) {
   if (!raw) return '';
@@ -116,7 +61,7 @@ export async function apply(ctx) {
     if (!state) {
       state = {
         ack: false, pending: '', lastText: '', scopeReview: false, compressions: new Set(),
-        calls: new Map(), progress: null, note: '', reported: new Set(), activeTodos: new Set(),
+        calls: new Map(), progress: null, note: '', reported: new Set(), seen: new Set(), activeTodos: new Set(),
       };
       for (const msg of agent.session.deriveMessages()) {
         if (msg.role === 'assistant') {
@@ -143,9 +88,11 @@ export async function apply(ctx) {
       state.calls.clear();
       state.note = '';
       state.reported.clear();
+      state.seen.clear();
       state.activeTodos.clear();
       state.pending = humans.map(textOf).join('\n\n').slice(-12000);
     }
+    if (!humans.length) recordTeamMessages(state.progress, messages);
     const checkpoint = humans.length ? '' : reviewProgress(state, Date.now());
     if (!humans.length && !state.scopeReview && !checkpoint) return decision;
     const phase = humans.length
@@ -169,17 +116,20 @@ export async function apply(ctx) {
     if (event.type === 'tool/call') {
       const { callId, name } = event.data;
       if (name === 'compress') state.compressions.add(callId);
-      else if (state.progress) state.calls.set(callId, name);
+      else if (state.progress) state.calls.set(callId, describeCall(event.data, time));
     }
     if (event.type === 'tool/result' && event.data.message) {
       const result = event.data.message;
       if (state.compressions.delete(result.toolCallId)) {
         if (!result.isError) state.scopeReview = true;
       } else {
-        recordResult(state, result);
+        recordResult(state, result, textOf(result), time);
       }
     }
-    if (event.type === 'job/settled' && state.progress) state.progress.kinds.add('background');
+    if (event.type === 'job/settled' && state.progress) {
+      state.progress.jobs++;
+      state.progress.dirty = true;
+    }
     if (event.type === 'todo/write' && state.progress) {
       const todos = event.data.todos;
       const active = new Set(todos.filter(row => row.status === 'in_progress').map(row => row.content));
@@ -198,6 +148,8 @@ export async function apply(ctx) {
       state.compressions.clear();
       state.calls.clear();
       state.activeTodos.clear();
+      state.seen.clear();
+      state.reported.clear();
       state.progress = null;
       state.note = '';
     }
@@ -257,6 +209,7 @@ export async function apply(ctx) {
         if (!hasText && !prefixed && toolChunk(original)) {
           const result = note ? { text: note } : await reply(options, batch, original.block?.name ?? original.name);
           options.signal?.throwIfAborted();
+          if (note) state.reported.add(note);
           extraUsage = result.usage;
           prefixed = true;
           // Even indexes belong to the original stream; 1 is reserved for
