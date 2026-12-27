@@ -1,10 +1,11 @@
+import {desktopPanel} from './desktop-panel.mjs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {setTimeout as delay} from 'node:timers/promises';
 const task=path.dirname(fileURLToPath(import.meta.url));
-const runtime=process.env.DSH_TEST_RUNTIME || path.join(process.env.LOCALAPPDATA,'Programs/DeepSeek Harness/resources/app.asar/dsh');
+const runtime = process.env.DSH_TEST_RUNTIME || path.join(path.dirname(process.execPath), 'resources/app.asar/dsh');
 async function pkg(name){const d=runtime+'/node_modules/@deepseek-ai/'+name;const m=JSON.parse(await fs.readFile(d+'/package.json','utf8'));return import(pathToFileURL(path.join(d,m.exports?.['.']?.default??m.main)).href);}
 const runtimeVersion=JSON.parse(await fs.readFile(runtime+'/node_modules/@deepseek-ai/dsh/package.json','utf8')).version;
 const boot=await pkg('dsh-app-boot'),cmdline=await pkg('dsh-cmdline');
@@ -42,17 +43,15 @@ await fs.writeFile(dir+'/cordis.yml','[]\n');
 const ctx=await boot.boot('communication-qa',dir+'/cordis.yml',[...patches,...overrides],async b=>{b.provide('profileContext',{name:'spec',dir,patchPath:profile.patchPath,installAnchor:anchor,home,cwd,startedBundles:bundles,overlays:overrides,telemetryDisabledEnv:'1'});await b.plugin(boot.PluginPackages,{resolution});cmdline.provideCmdline(b,{args:[],exit:()=>{}});});
 
 
-const origin = ctx.webServer.getOrigin();
 const checks = [];
+const panel = await desktopPanel(ctx, pkg, checks);
 async function api(route, body) {
-  const response = await fetch(origin + '/api/dsh-prompt-custom/' + route, {
+  const response = await panel(route, {
     method: body ? 'POST' : 'GET',
     headers: {'content-type':'application/json', 'x-dsh-ui':'1'},
     ...(body ? {body:JSON.stringify(body)} : {}),
   });
-  const data = await response.json();
-  assert(response.ok, JSON.stringify({route, status:response.status, data}));
-  return data;
+  return response.json();
 }
 const defaults = JSON.parse(await fs.readFile(path.resolve(task,'../payload/dsh-ws-helper-preset/upstream/default-prompt.json'),'utf8'));
 const previousDefaultHashes = JSON.parse(await fs.readFile(path.resolve(task,'../payload/dsh-ws-helper-preset/upstream/previous-default-sha256.json'),'utf8'));
@@ -162,12 +161,11 @@ try {
   const upstreamClientSource = await fs.readFile(path.resolve(task,'../payload/dsh-ws-helper-preset/upstream/lib/client.js'),'utf8');
   assert(!upstreamClientSource.includes('DisclaimerGate'));
   assert(!upstreamClientSource.includes('免责声明与使用须知'));
-  const shutdownResponse = await fetch(origin + '/api/dsh-prompt-custom/shutdown', {
+  await panel('shutdown', {
     method: 'POST',
     headers: {'content-type':'application/json', 'x-dsh-ui':'1'},
     body: '{}',
-  });
-  assert.notEqual(shutdownResponse.status, 200);
+  }, 404);
   checks.push('bundled-default-style-and-address-adjustments');
   assert(defaults.text.includes('不同事项用空行分成自然段'));
   assert(defaults.text.includes('不设置字数、句数或段落数量目标'));
@@ -211,7 +209,7 @@ try {
 
   await api('findings',{title:'QA finding',severity:'info',target:'example.invalid',evidence:'Synthetic record',verified:false});
   assert((await api('findings')).items.some(item=>item.title==='QA finding'));
-  assert((await (await fetch(origin+'/api/dsh-prompt-custom/findings.md')).text()).includes('QA finding'));
+  assert((await (await panel('findings.md')).text()).includes('QA finding'));
   checks.push('persistent-findings-and-markdown-export');
 
   const before=auxiliaryCalls;

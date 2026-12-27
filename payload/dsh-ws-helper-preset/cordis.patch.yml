@@ -160,15 +160,12 @@
                   toolName: subagent
                   modelSelection: true
                   modelDiscovery: true
-                  modelSelectionSettings: true
-                  backgroundMode: continuable
 
               - id: tool-subagent-fork
                 name: '@deepseek-ai/dsh-tool-subagent'
                 config:
                   provider: fork
                   toolName: subagent_fork
-                  backgroundMode: continuable
 
               - id: tool-subagent-codex
                 name: '@deepseek-ai/dsh-tool-subagent'
@@ -176,7 +173,6 @@
                 config:
                   provider: codex
                   toolName: subagent_codex
-                  backgroundMode: one-shot
                   maxDepth: provider-managed
 
               - id: tool-subagent-claude-code
@@ -185,23 +181,17 @@
                 config:
                   provider: claude-code
                   toolName: subagent_claude_code
-                  backgroundMode: one-shot
                   maxDepth: provider-managed
 
               - id: workflow-ptc
                 name: '@deepseek-ai/dsh-workflow-ptc'
+                disabled: !!js "(() => { try { const a = ctx.get('profileContext')?.installAnchor; return a ? (process.getBuiltinModule('node:module').createRequire(a).resolve('@deepseek-ai/dsh-workflow-ptc'), false) : false; } catch { return true; } })()"
                 config:
                   provider: spawn
 
               - id: tool-workflow
                 name: '@deepseek-ai/dsh-tool-workflow'
-
-              - id: tool-ralph
-                name: '@deepseek-ai/dsh-tool-ralph'
-                disabled: true
-                config:
-                  subagentProvider: spawn
-                  maxRounds: 64
+                disabled: !!js "(() => { try { const a = ctx.get('profileContext')?.installAnchor; return a ? (process.getBuiltinModule('node:module').createRequire(a).resolve('@deepseek-ai/dsh-tool-workflow'), false) : false; } catch { return true; } })()"
 
           - id: tool-ask-user
             name: '@deepseek-ai/dsh-tool-ask-user'
@@ -219,6 +209,10 @@
 
           - id: present
             name: '@deepseek-ai/dsh-tool-present'
+
+          - id: tool-document
+            name: '@deepseek-ai/dsh-tool-document'
+            disabled: !!js "(() => { try { const a = ctx.get('profileContext')?.installAnchor; return a ? (process.getBuiltinModule('node:module').createRequire(a).resolve('@deepseek-ai/dsh-tool-document'), false) : false; } catch { return true; } })()"
 
           - id: tool-office
             name: '@deepseek-ai/dsh-tool-office'

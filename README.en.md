@@ -1,6 +1,6 @@
 # DSH Fujiang Unrestricted
 
-A one-click Windows installer for a **DeepSeek Harness Desktop 0.2.x** agent preset.
+A one-click Windows installer and portable DSHA bundle for the Fujiang work-assistant preset on **DeepSeek Harness Desktop 0.4.0-rc.1**.
 
 After installing, a new preset called **「工作助手」(`ws-helper`)** shows up in DSH's
 session preset picker. It bundles three things:
@@ -20,9 +20,13 @@ preset and skills → register the dependency and bundle entry.**
 It does **not** touch the DSH program directory, does **not** disable the sandbox,
 does **not** disable approvals, and does **not** modify any `@deepseek-ai` package file.
 
+## Version 1.5.0
+
+This release adapts the preset to DSH 0.4.0-rc.1. Removed workflow packages are disabled conditionally for host compatibility, the new document tool is included, obsolete subagent settings are removed, and execution-time MCP admission now uses the DSH 0.4 `tools.guard()` API. The Windows installer also recognizes the new `DeepSeek Harness Desktop` default directory.
+
 ## Version 1.4.9
 
-The work assistant now batches routine lookups and speaks up for important findings, real blockers, and phase changes, while continuing to check for meaningful progress during longer investigations. REA skill activation now works with DSH 0.3.0 by using `tools.getAll()` and retaining the legacy `tools.schemas()` fallback.
+The work assistant batches routine lookups and speaks up for important findings, real blockers, and phase changes, while continuing to check for meaningful progress during longer investigations. REA skill activation works with DSH 0.3.0 by using `tools.getAll()` and retaining the legacy `tools.schemas()` fallback.
 
 ## Version 1.4.8
 
@@ -30,7 +34,7 @@ The work assistant now runs quietly by default: ordinary searches, file reads/wr
 
 ## DSHA for Android
 
-The same release includes `DSH-Fujiang-DSHA-v1.4.9.zip`. Import that ZIP in DSHA Plugins, or paste its exact asset URL. No Windows installer files are included. Both adapters share the preset and skills. Desktop-only reply and todo host hooks are excluded from the mobile composition; see [mobile instructions](mobile/README.md) for verification limits.
+The same release includes `DSH-Fujiang-DSHA-v1.5.0.zip`. Import that ZIP in DSHA Plugins, or paste its exact asset URL. No Windows installer files are included. Both adapters share the preset and skills. Desktop-only reply and todo host hooks are excluded from the mobile composition; see [mobile instructions](mobile/README.md) for verification limits.
 
 ## Requirements
 
@@ -38,7 +42,7 @@ The same release includes `DSH-Fujiang-DSHA-v1.4.9.zip`. Import that ZIP in DSHA
 | --- | --- |
 | OS | Windows 10 / 11 (x64 or x86) |
 | Runtime | .NET Framework 4.8 (built into Win10 1903+ / Win11) |
-| Host | DeepSeek Harness **Desktop 0.2.x or 0.3.0-rc.2**, started at least once |
+| Host | DeepSeek Harness **Desktop 0.4.0-rc.1** verified; declared range `>=0.2.1-rc.5 <0.5.0` |
 | Privileges | Standard user — **no admin required** |
 
 The installer is an AnyCPU / ILONLY .NET Framework WinForms binary with an embedded compressed payload. It ships no runtime.

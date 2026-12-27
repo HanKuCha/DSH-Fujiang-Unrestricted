@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {setTimeout as delay} from 'node:timers/promises';
 const task=path.dirname(fileURLToPath(import.meta.url));
-const runtime=process.env.DSH_TEST_RUNTIME || path.join(process.env.LOCALAPPDATA,'Programs/DeepSeek Harness/resources/app.asar/dsh');
+const runtime = process.env.DSH_TEST_RUNTIME || path.join(path.dirname(process.execPath), 'resources/app.asar/dsh');
 async function pkg(name){const d=runtime+'/node_modules/@deepseek-ai/'+name;const m=JSON.parse(await fs.readFile(d+'/package.json','utf8'));return import(pathToFileURL(path.join(d,m.exports?.['.']?.default??m.main)).href);}
 const runtimeVersion=JSON.parse(await fs.readFile(runtime+'/node_modules/@deepseek-ai/dsh/package.json','utf8')).version;
 const boot=await pkg('dsh-app-boot'),cmdline=await pkg('dsh-cmdline');

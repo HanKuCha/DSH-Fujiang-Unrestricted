@@ -25,6 +25,8 @@ export async function apply(ctx) {
   const { defineTool, ToolArgsError } = await import(pathToFileURL(createRequire(ctx.profileContext.installAnchor).resolve('@deepseek-ai/dsh-tools')).href);
   const registry = ctx.tools;
   const supportsStepSelection = typeof registry.resolve === 'function';
+  const supportsGuard = typeof registry.guard === 'function';
+  const filtersExternalTools = supportsStepSelection || supportsGuard;
   const listDefinitions = scope => typeof registry.getAll === 'function' ? registry.getAll(scope) : registry.definitions(scope);
   const selected = new Map();
   const enabled = agent => agent && (
@@ -63,7 +65,7 @@ export async function apply(ctx) {
     return names;
   }
 
-  ctx.tools.register(defineTool({
+  const search = defineTool({
     name: searchName,
     description: 'Find tools by exact name or English capability keywords. Load matching MCP tools for the next model step and return their current input schemas. Use this when a skill names a tool missing from the current list.',
     parameters: {
@@ -73,6 +75,7 @@ export async function apply(ctx) {
     output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: value }] },
     isConcurrencySafe: () => true,
     execute(args, exec) {
+      if (!enabled(exec.agent)) throw new ToolArgsError(['Tool discovery is disabled in this session']);
       const words = args.query.toLowerCase().split(/[\s,，]+/).filter(Boolean);
       const limit = args.limit ?? 5;
       if (!words.length) throw new ToolArgsError(['query must contain a tool name or keyword']);
@@ -92,7 +95,23 @@ export async function apply(ctx) {
         next_step: 'Call the loaded tools in the next step using their declared parameters. Broaden or refine the search when the required tool is absent.',
       });
     },
-  }), { when: ({ agent }) => !!enabled(agent) });
+  });
+  if (supportsStepSelection) ctx.tools.register(search, { when: ({ agent }) => !!enabled(agent) });
+  else ctx.tools.register(search);
+
+  if (supportsGuard && !supportsStepSelection) {
+    registry.guard(execution => {
+      const active = !!enabled(execution.agent);
+      if (execution.name === searchName) return active ? undefined : 'Tool discovery is disabled in this session.';
+      if (!active || !external(execution.name) || entryPoint(execution.name)) return undefined;
+      const admitted = execution.toolStep
+        ? execution.toolStep.declarations?.some?.(row => row.name === execution.name)
+        : selection(execution.agent).has(execution.name);
+      return admitted
+        ? undefined
+        : `MCP tool "${execution.name}" is not loaded for this session. Call ws_helper_find_tools first, then use the returned schema in the next step.`;
+    });
+  }
 
   if (supportsStepSelection) {
     const descriptor = Object.getOwnPropertyDescriptor(registry, 'resolve');
@@ -122,7 +141,9 @@ export async function apply(ctx) {
   const assemble = prompts.assemble;
   async function assembleWithGuidance(context = {}) {
     const result = await assemble.call(this, context);
-    if (!enabled(context.agent)) return result;
+    if (!enabled(context.agent)) {
+      return { ...result, tools: result.tools.filter(tool => tool.name !== searchName) };
+    }
     const admitted = selection(context.agent);
     const visible = result.tools.filter(tool => !external(tool.name) || entryPoint(tool.name) || admitted.has(tool.name));
     return { ...result, tools: visible.map(tool => {
@@ -160,7 +181,7 @@ export async function apply(ctx) {
     name: 'ws-helper:tool-routing',
     order: ctx.systemPrompt.getSectionOrder('DEPLOYMENT_PERSONA_SUFFIX') + 2,
     text: ({ agent }) => enabled(agent)
-      ? (supportsStepSelection ? '外部 MCP 工具按需加载，open_binary、binary_session、inspect_artifact 入口保持可见。' : '') + '技能提到的工具若不在当前列表，先用 ws_helper_find_tools 按工具名或英文能力关键词搜索，下一步使用返回的真实 schema 调用。已调用或搜索加载的工具在本会话继续可用。长命令优先使用 terminal_open 和 terminal_send(run_in_background=true)，拿到 jobId 后按需读取 job_output；等待期间继续独立工作并回应用户。job 仍在运行时，保留进行中状态，完成任务前收集实际结果。'
+      ? (filtersExternalTools ? '外部 MCP 工具按需加载，open_binary、binary_session、inspect_artifact 入口保持可见。' : '') + '技能提到的工具若不在当前列表，先用 ws_helper_find_tools 按工具名或英文能力关键词搜索，下一步使用返回的真实 schema 调用。已调用或搜索加载的工具在本会话继续可用。长命令优先使用 terminal_open 和 terminal_send(run_in_background=true)，拿到 jobId 后按需读取 job_output；等待期间继续独立工作并回应用户。job 仍在运行时，保留进行中状态，完成任务前收集实际结果。'
       : '',
   });
   ctx.on('session/event', (session, event) => {

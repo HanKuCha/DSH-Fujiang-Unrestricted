@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.0 — 2026-12-27
+
+适配 DeepSeek Harness `0.4.0-rc.1`。预设会跳过 0.4 已移除的工作流包，并保留旧版 DSH 的条件加载路径；新增 `@deepseek-ai/dsh-tool-document`，移除子代理已经废弃的配置字段。工具发现改接新版 `ToolsService.guard()` 和单参数 `register()`，在模型直接调用尚未加载的 MCP 工具时于执行期拦截。桌面面板测试适配新的认证流程，真实运行时和 harness 回归覆盖会话恢复、fork、后台任务、工具发现与 persona 开关。Windows 安装器补充 `DeepSeek Harness Desktop` 默认安装目录检测。工作助手版本为 `2.1.3-desktop-coop.29`，桌面与 DSHA 共享的补丁同步更新。
+
 ## 1.4.9 — 2026-12-16
 
 优化工作助手的汇报节奏：普通读查合并进行，重要发现、真实阻塞或阶段转折时及时说明，长时间调查会检查是否有值得同步的进展。修复 DSH 0.3.0 下技能管理误报“REA 未注册任何工具”的问题，技能库兼容新版 `tools.getAll()` 并保留旧版 `tools.schemas()` 回退。工作助手版本为 `2.1.3-desktop-coop.26`。

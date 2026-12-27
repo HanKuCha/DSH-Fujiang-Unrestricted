@@ -11,8 +11,11 @@ $package = @{name='installer-test';private=$true;dependencies=@{'@local/dsh-ws-h
 [IO.File]::WriteAllText((Join-Path $profile 'package.json'), ($package | ConvertTo-Json -Depth 10), $utf8)
 [IO.File]::WriteAllText((Join-Path $profile 'cordis.patch.yml'), "[]`r`n", $utf8)
 $assembly = [Reflection.Assembly]::LoadFile((Join-Path $stage 'DSH-Fujiang-Installer.exe'))
-$run = $assembly.GetType('DSHFujiangInstaller.InstallerService').GetMethod('RunCli', [Reflection.BindingFlags]'Static,NonPublic')
-$cli = Join-Path $env:LOCALAPPDATA 'Programs\DeepSeek Harness\resources\runtime\cli\bin\dsh.cmd'
+$service = $assembly.GetType('DSHFujiangInstaller.InstallerService')
+$run = $service.GetMethod('RunCli', [Reflection.BindingFlags]'Static,NonPublic')
+$desktopExe = $service.GetMethod('DefaultDshPath').Invoke($null, $null)
+$cli = Join-Path (Split-Path $desktopExe) 'resources\runtime\cli\bin\dsh.cmd'
+if (!(Test-Path -LiteralPath $cli -PathType Leaf)) { throw "DSH Desktop CLI not found: $cli" }
 $output = $run.Invoke($null, @([string]$cli,[string]$testHome,300000,[string[]]@('plugin','--profile','desktop','install')))
 Write-Output $output
 $installed = Join-Path $profile 'node_modules\@local\dsh-ws-helper-preset\cordis.patch.yml'

@@ -16,8 +16,8 @@ using System.Collections;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 
-[assembly: System.Reflection.AssemblyVersion("1.4.9.0")]
-[assembly: System.Reflection.AssemblyFileVersion("1.4.9.0")]
+[assembly: System.Reflection.AssemblyVersion("1.5.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.5.0.0")]
 [assembly: System.Reflection.AssemblyProduct("DSH Fujiang Unrestricted")]
 
 namespace DSHFujiangInstaller
@@ -26,7 +26,7 @@ namespace DSHFujiangInstaller
     {
         private const string ProductName = "DSH Fujiang Unrestricted";
         private const string PackageName = "@local/dsh-ws-helper-preset";
-        private const string ExpectedPresetSha256 = "E48AD11F752EB97E2A752D8F0D17798BCDCDE1D5F5EF90DEE770F251FD06E233";
+        private const string ExpectedPresetSha256 = "A46F3A6A8C229A692F5D47EED25A189CDF54D3825D8FB948EA98C95C0180F533";
 
         [STAThread]
         private static void Main(string[] args)
@@ -576,7 +576,7 @@ namespace DSHFujiangInstaller
                 var resolved = ResolveDesktopPath(candidate);
                 if (resolved != null) return resolved;
             }
-            return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "DeepSeek Harness", "DeepSeek Harness.exe");
+            return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "DeepSeek Harness Desktop", "DeepSeek Harness.exe");
         }
 
         internal static string ResolveDesktopPath(string value)
@@ -631,12 +631,18 @@ namespace DSHFujiangInstaller
                 foreach (var shortcut in shortcuts) candidates.Add(ReadShortcutTarget(shortcut));
             }
             var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-            candidates.AddRange(new[]
+            var applicationRoots = new[]
             {
-                Path.Combine(local, "Programs", "DeepSeek Harness", "DeepSeek Harness.exe"),
-                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "DeepSeek Harness", "DeepSeek Harness.exe"),
-                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "DeepSeek Harness", "DeepSeek Harness.exe")
-            });
+                Path.Combine(local, "Programs"),
+                Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
+                Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86)
+            };
+            foreach (var applicationRoot in applicationRoots)
+            foreach (var applicationName in new[] { "DeepSeek Harness Desktop", "DeepSeek Harness" })
+            {
+                if (!string.IsNullOrWhiteSpace(applicationRoot))
+                    candidates.Add(Path.Combine(applicationRoot, applicationName, "DeepSeek Harness.exe"));
+            }
             foreach (var entry in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator))
             {
                 if (string.IsNullOrWhiteSpace(entry)) continue;
@@ -661,7 +667,11 @@ namespace DSHFujiangInstaller
                         foreach (var name in uninstall == null ? new string[0] : uninstall.GetSubKeyNames())
                         using (var key = uninstall.OpenSubKey(name))
                         {
-                            if (key == null || !string.Equals(key.GetValue("DisplayName") as string, "DeepSeek Harness", StringComparison.OrdinalIgnoreCase)) continue;
+                            var displayName = key == null ? null : key.GetValue("DisplayName") as string;
+                            if (string.IsNullOrWhiteSpace(displayName)
+                                || (!string.Equals(displayName, "DeepSeek Harness", StringComparison.OrdinalIgnoreCase)
+                                    && !string.Equals(displayName, "DeepSeek Harness Desktop", StringComparison.OrdinalIgnoreCase)
+                                    && !displayName.StartsWith("DeepSeek Harness ", StringComparison.OrdinalIgnoreCase))) continue;
                             var location = key.GetValue("InstallLocation") as string;
                             if (!string.IsNullOrWhiteSpace(location)) candidates.Add(Path.Combine(location.Trim('"'), "DeepSeek Harness.exe"));
                             var icon = key.GetValue("DisplayIcon") as string;

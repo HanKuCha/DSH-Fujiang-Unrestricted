@@ -16,7 +16,7 @@ assert.equal(
   '收到，准备检查。'
 );
 
-const runtime = process.env.DSH_TEST_RUNTIME || path.join(process.env.LOCALAPPDATA, 'Programs/DeepSeek Harness/resources/app.asar/dsh');
+const runtime = process.env.DSH_TEST_RUNTIME || path.join(path.dirname(process.execPath), 'resources/app.asar/dsh');
 const anchor = path.join(runtime, 'node_modules/@deepseek-ai/dsh/package.json');
 const handlers = new Map();
 const sections = [];
@@ -239,15 +239,25 @@ const prompts = {
     }],
   }),
 };
+let discoveryGuard;
+const registerArgs = [];
 await applyDiscovery({
   profileContext: { installAnchor: anchor },
-  tools: { register: () => {}, definitions: () => [] },
+  tools: {
+    register: (...args) => registerArgs.push(args),
+    guard: guard => { discoveryGuard = guard; },
+    definitions: () => [{ name: 'mcp__qa__hidden', description: 'Hidden MCP fixture.' }],
+  },
   systemPrompt: prompts,
   agentPresets: { composedPreset: () => 'ws-helper' },
   get: () => ({ enabled: true }),
   on: () => {},
   effect: () => {},
 });
+assert.equal(registerArgs.length, 1);
+assert.equal(registerArgs[0].length, 1, 'DSH 0.4 register receives only the tool definition');
+assert.match(discoveryGuard({ agent, name: 'mcp__qa__hidden' }), /ws_helper_find_tools/);
+assert.equal(discoveryGuard({ agent, name: 'mcp__qa__open_binary' }), undefined);
 const assembled = await prompts.assemble({ agent });
 assert(assembled.tools[0].description.includes('investigation completion status'));
 assert(assembled.tools[0].parameters.properties.content.description.includes('mNNNNN'));

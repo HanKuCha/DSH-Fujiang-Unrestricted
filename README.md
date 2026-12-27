@@ -1,6 +1,8 @@
 # DSH Fujiang Unrestricted
 
-富江 0.20.13 原版功能与可编辑人格，集成收到插话后先回应、再继续任务的协作模块。当前版本为 **1.4.9**，适用于 DeepSeek Harness Desktop 和 DSHA。
+富江 0.20.13 原版功能与可编辑人格，集成收到插话后先回应、再继续任务的协作模块。当前版本为 **1.5.0**，适配 DeepSeek Harness Desktop `0.4.0-rc.1` 和 DSHA。
+
+1.5.0 适配 DSH `0.4.0-rc.1`：移除已下线的内置工作流依赖，补齐新版文档工具，清理子代理废弃配置，并在新版工具 API 下恢复按需 MCP 的执行期拦截。桌面与 DSHA 继续从同一份预设生成；Windows 安装器新增对 `DeepSeek Harness Desktop` 默认安装目录的自动识别。工作助手版本为 `2.1.3-desktop-coop.29`。
 
 1.4.9 优化工作助手的汇报节奏：普通读查合并进行，重要发现、真实阻塞或阶段转折时及时说明，长时间调查仍会检查是否有值得同步的进展。修复 DSH 0.3.0 下技能管理误报“REA 未注册任何工具”的兼容问题，技能库同时兼容新版 `tools.getAll()` 与旧版 `tools.schemas()`。工作助手版本为 `2.1.3-desktop-coop.26`。
 
@@ -39,7 +41,7 @@
 | 平台 | 下载 | 安装方式 |
 | --- | --- | --- |
 | Windows Desktop | `DSH-Fujiang-Installer.exe` 或桌面 ZIP | 完全退出 DSH 后运行 EXE，选择程序位置与 DSH_HOME |
-| DSHA 安卓 | `DSH-Fujiang-DSHA-v1.4.9.zip` | 在 DSHA 插件管理中导入本地包或使用该具体附件链接 |
+| DSHA 安卓 | `DSH-Fujiang-DSHA-v1.5.0.zip` | 在 DSHA 插件管理中导入本地包或使用该具体附件链接 |
 
 Windows EXE 内嵌完整插件与知识库，使用系统 .NET Framework 4.8。安装过程通过 Desktop 随附 CLI 注册插件。程序位置可填安装文件夹、`DeepSeek Harness.exe` 或随附的 `resources/runtime/cli/bin/dsh.cmd`，支持自定义磁盘与目录。
 
@@ -75,12 +77,12 @@ DSH 标准本地技能发现继续读取用户目录和 profile 技能，原先�
 
 ## 环境与验证
 
-- Windows 10/11，.NET Framework 4.8，DSH Desktop `0.3.0-rc.2` 已进行原生检查。
-- 插件声明支持 DSH `>=0.2.1-rc.5 <0.4.0-0`。不同版本仍需结合宿主兼容性测试。
+- Windows 10/11，.NET Framework 4.8，DSH Desktop `0.4.0-rc.1` 已进行桌面端与 DSHA 共享运行时的原生检查。
+- 插件声明支持 DSH `>=0.2.1-rc.5 <0.5.0`；旧版工作流入口和 Office 工具按宿主实际安装的包条件加载。不同版本仍需结合宿主兼容性测试。
 - 按需安装的外部技能与 REA 引擎具有各自的 Node.js、npm 和系统依赖，面板会显示检测或安装错误。
 - DSHA 包结构、模块入口和原生运行时验证使用隔离环境，Android 真机需要对应设备验收。
 
-源代码测试入口为 `scripts/test-installer.ps1`、`scripts/test-runtime.mjs`、`scripts/test-communication.mjs` 和 `mobile/test.cjs`。原生运行时脚本需在 DSH 随附的 Electron Node 模式中运行，并在隔离 DSH_HOME 下创建测试会话。相关行为回归使用模型夹具。
+源代码测试入口为 `scripts/test-installer.ps1`、`scripts/test-runtime.mjs`、`scripts/test-harness.mjs`、`scripts/test-compression-scope.mjs`、`scripts/test-communication.mjs` 和 `mobile/test.cjs`。原生运行时脚本需在 DSH 随附的 Electron Node 模式中运行，并在隔离 DSH_HOME 下创建测试会话。相关行为回归使用模型夹具。
 
 ## 构建
 

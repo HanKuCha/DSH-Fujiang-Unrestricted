@@ -1,10 +1,11 @@
+import {desktopPanel} from './desktop-panel.mjs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {setTimeout as delay} from 'node:timers/promises';
 const task=path.dirname(fileURLToPath(import.meta.url));
-const runtime=process.env.DSH_TEST_RUNTIME || path.join(process.env.LOCALAPPDATA,'Programs/DeepSeek Harness/resources/app.asar/dsh');
+const runtime = process.env.DSH_TEST_RUNTIME || path.join(path.dirname(process.execPath), 'resources/app.asar/dsh');
 async function pkg(name){const d=runtime+'/node_modules/@deepseek-ai/'+name;const m=JSON.parse(await fs.readFile(d+'/package.json','utf8'));return import(pathToFileURL(path.join(d,m.exports?.['.']?.default??m.main)).href);}
 const runtimeVersion=JSON.parse(await fs.readFile(runtime+'/node_modules/@deepseek-ai/dsh/package.json','utf8')).version;
 const boot=await pkg('dsh-app-boot'),cmdline=await pkg('dsh-cmdline');
@@ -85,6 +86,8 @@ class Adapter extends LlmAdapter {
     } else if (label === 'SEARCH_ONLY' && !results.length) {
       yield emitCall('ws_helper_find_tools', {query: 'mcp__qa__beta'});
     } else if (label === 'DIRECT_MCP' && !results.length) {
+      assert(!names.includes('ws_helper_find_tools'));
+      assert(names.includes('mcp__qa__beta'));
       yield emitCall('mcp__qa__beta', {});
     } else if (label === 'RESUMED') {
       assert(names.includes('mcp__qa__alpha'));
@@ -166,17 +169,33 @@ try {
   checks.push('resume-restores-used-and-discovered-tools');
   await resumed.dispose();
   handles.splice(handles.indexOf(resumed),1);
-  const stored = await ctx.sessionPersistence.open(id,'read');
-  let saved;
-  try { saved = await stored.read(0); } finally { await stored.close(); }
-  const {buildForkSeed} = await pkg('dsh-session');
-  const child = await ctx.agents.create({sessionId:SessionId('harness-fork-'+Date.now()),seed:buildForkSeed(saved.events,saved.events.length-1),inheritedEventCount:saved.events.length,meta:{cwd,isSeeded:true,parentSession:SessionId(id),delegationDepth:1},agentOptions:{provider:'harness-qa',model:'fixture'},setup:async agent=>{await ctx.agentPresets.mount(agent,'ws-helper');}});
+  const childId = SessionId('harness-fork-'+Date.now());
+  let child;
+  if (typeof ctx.agents.createFromData === 'function' && typeof ctx.sessionData?.open === 'function') {
+    const source = await ctx.sessionData.open(id,{mode:'read'});
+    try {
+      const data = await source.fork(childId,{at:(source.persistedEventCount ?? source.seq)-1,meta:{cwd,parentSession:SessionId(id),delegationDepth:1}});
+      child = await ctx.agents.createFromData(data,{agentOptions:{provider:'harness-qa',model:'fixture'},setup:async agent=>{await ctx.agentPresets.mount(agent,'ws-helper');}});
+    } finally { await source.close(); }
+  } else {
+    const stored = await ctx.sessionPersistence.open(id,'read');
+    let saved;
+    try { saved = await stored.read(0); } finally { await stored.close(); }
+    const {buildForkSeed} = await pkg('dsh-session');
+    child = await ctx.agents.create({sessionId:childId,seed:buildForkSeed(saved.events,saved.events.length-1),inheritedEventCount:saved.events.length,meta:{cwd,isSeeded:true,parentSession:SessionId(id),delegationDepth:1},agentOptions:{provider:'harness-qa',model:'fixture'},setup:async agent=>{await ctx.agentPresets.mount(agent,'ws-helper');}});
+  }
   handles.push(child);
   child.agent.followup(user('RESUMED'));
   await settle(child.agent);
   checks.push('fork-retains-inherited-tool-availability');
 
   const fresh = await create('harness-atomic-' + Date.now());
+  if (typeof ctx.tools.guard === 'function') {
+    const denied = ctx.tools.checkGuards({name:'mcp__qa__beta', agent:fresh.agent});
+    assert.match(denied?.reason ?? '', /ws_helper_find_tools/);
+    assert.equal(ctx.tools.checkGuards({name:'mcp__qa__open_binary', agent:fresh.agent}), undefined);
+    checks.push('execution-guard-requires-discovery-in-dsh-04');
+  }
   const supportsStepSelection = typeof ctx.tools.resolve === 'function';
   const before = supportsStepSelection
     ? await ctx.tools.resolve({agent: fresh.agent, modelSelection: fresh.agent.model.current(), signal: new AbortController().signal})
@@ -185,6 +204,8 @@ try {
   const search = ctx.tools.get('ws_helper_find_tools', fresh.agent);
   const result = JSON.parse(await search.execute({query: 'mcp__qa__beta'}, {agent: fresh.agent}));
   assert(result.loaded_tools.includes('mcp__qa__beta'));
+  if (typeof ctx.tools.guard === 'function')
+    assert.equal(ctx.tools.checkGuards({name:'mcp__qa__beta', agent:fresh.agent}), undefined);
   assert(!visibleBefore.has('mcp__qa__beta'));
   const after = supportsStepSelection
     ? await ctx.tools.resolve({agent: fresh.agent, modelSelection: fresh.agent.model.current(), signal: new AbortController().signal})
@@ -225,29 +246,27 @@ try {
     }
     return new Map((await ctx.systemPrompt.assemble({agent, scope:agent})).tools.map(tool => [tool.name, tool]));
   };
-  const origin = ctx.webServer.getOrigin();
-  const disableResponse = await fetch(origin+'/api/dsh-prompt-custom/toggle',{method:'POST',headers:{'content-type':'application/json','x-dsh-ui':'1'},body:JSON.stringify({enabled:false})});
+  const panel = await desktopPanel(ctx, pkg, checks);
+  const toggle = enabled => panel('toggle', {method:'POST',headers:{'content-type':'application/json','x-dsh-ui':'1'},body:JSON.stringify({enabled})});
+  await toggle(false);
   const standard = await ctx.agents.create({sessionId:SessionId('harness-standard-'+Date.now()),meta:{cwd},agentOptions:{provider:'harness-qa',model:'fixture'},setup:async agent=>{await ctx.agentPresets.mount(agent,'standard');}});
   handles.push(standard);
-  if (!disableResponse.ok && [401, 403].includes(disableResponse.status)) {
-    checks.push('persona-toggle-route-requires-ui-authentication-on-this-host');
-  } else {
-    assert(disableResponse.ok);
-    const ordinary = await readVisible(standard.agent);
-    assert(ordinary.has('mcp__qa__alpha'));
-    assert(!ordinary.has('ws_helper_find_tools'));
-    checks.push('disabled-persona-restores-normal-tool-presentation');
-    await fetch(origin+'/api/dsh-prompt-custom/toggle',{method:'POST',headers:{'content-type':'application/json','x-dsh-ui':'1'},body:JSON.stringify({enabled:true})});
-    const enabledSet = await readVisible(standard.agent);
-    assert(!enabledSet.has('mcp__qa__beta'));
-    await fetch(origin+'/api/dsh-prompt-custom/toggle',{method:'POST',headers:{'content-type':'application/json','x-dsh-ui':'1'},body:JSON.stringify({enabled:false})});
-    standard.agent.followup(user('DIRECT_MCP'));
-    await settle(standard.agent);
-    await fetch(origin+'/api/dsh-prompt-custom/toggle',{method:'POST',headers:{'content-type':'application/json','x-dsh-ui':'1'},body:JSON.stringify({enabled:true})});
-    const restoredSet = await readVisible(standard.agent);
-    assert(restoredSet.has('mcp__qa__beta'));
-    checks.push('toggle-retains-tools-advertised-during-normal-mode');
-  }
+  const ordinary = await readVisible(standard.agent);
+  assert(ordinary.has('mcp__qa__alpha'));
+  assert(!ordinary.has('ws_helper_find_tools'));
+  await assert.rejects(search.execute({query:'mcp__qa__beta'}, {agent:standard.agent}), /disabled/);
+  checks.push('disabled-persona-restores-normal-tool-presentation');
+  await toggle(true);
+  const enabledSet = await readVisible(standard.agent);
+  assert(enabledSet.has('ws_helper_find_tools'));
+  assert(!enabledSet.has('mcp__qa__beta'));
+  await toggle(false);
+  standard.agent.followup(user('DIRECT_MCP'));
+  await settle(standard.agent);
+  await toggle(true);
+  const restoredSet = await readVisible(standard.agent);
+  assert(restoredSet.has('mcp__qa__beta'));
+  checks.push('toggle-retains-tools-advertised-during-normal-mode');
   const report = {runtime: runtimeVersion, sandbox: process.env.DSH_TEST_SANDBOX_MODE ?? 'danger-full-access', realModelCalls: 0, checks};
   await fs.writeFile(path.resolve(task, '../outputs/harness-verification.json'), JSON.stringify(report, null, 2));
   console.log(JSON.stringify(report));
